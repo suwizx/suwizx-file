@@ -77,11 +77,11 @@ class APIClient {
         }
     }
     
-    func fetchFiles(folderId: String? = nil, sort: String = "date-desc") async throws -> APIResponse {
-        var queryItems = [URLQueryItem(name: "sort", value: sort)]
-        if let folderId = folderId {
-            queryItems.append(URLQueryItem(name: "folderId", value: folderId))
-        }
+    func fetchFiles(path: String = "", sort: String = "date-desc") async throws -> APIResponse {
+        var queryItems = [
+            URLQueryItem(name: "sort", value: sort),
+            URLQueryItem(name: "path", value: path)
+        ]
         
         let (data, _) = try await request("/api/files", queryParams: queryItems)
         return try decoder.decode(APIResponse.self, from: data)
@@ -183,5 +183,25 @@ class APIClient {
             print("DEBUG [APIClient]: ❌ Upload failed during network task: \(error.localizedDescription)")
             throw error
         }
+    }
+    
+    func listTokens() async throws -> [AppToken] {
+        let (data, _) = try await request("/api/app-tokens")
+        return try decoder.decode([AppToken].self, from: data)
+    }
+    
+    func createToken(name: String, expiresAt: Date? = nil) async throws -> AppToken {
+        var body: [String: Any] = ["name": name]
+        if let expiresAt = expiresAt {
+            let formatter = ISO8601DateFormatter()
+            body["expiresAt"] = formatter.string(from: expiresAt)
+        }
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await request("/api/app-tokens", method: "POST", body: bodyData)
+        return try decoder.decode(AppToken.self, from: data)
+    }
+    
+    func revokeToken(id: String) async throws {
+        _ = try await request("/api/app-tokens/\(id)", method: "DELETE")
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import QuickLook
+import CoreImage.CIFilterBuiltins
 
 struct FileDetailView: View {
     let file: File
@@ -8,6 +9,12 @@ struct FileDetailView: View {
     @State private var previewURL: URL?
     @State private var isDownloading = false
     @State private var showingDeleteAlert = false
+    @State private var showingQRCode = false
+    @State private var showingCopyToast = false
+    
+    // QR Code Generation
+    let context = CIContext()
+    let filter = CIFilter.qrCodeGenerator()
     
     var isImage: Bool {
         file.type.lowercased().contains("image")
@@ -87,6 +94,24 @@ struct FileDetailView: View {
                             .buttonStyle(GlassButton())
                         }
                         
+                        Button {
+                            copyToClipboard()
+                        } label: {
+                            Label(showingCopyToast ? "Copied!" : "Copy Link", systemImage: "doc.on.doc")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GlassButton())
+                    }
+                    
+                    HStack(spacing: 12) {
+                        Button {
+                            showingQRCode = true
+                        } label: {
+                            Label("QR Code", systemImage: "qrcode")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GlassButton())
+                        
                         Button(role: .destructive) {
                             showingDeleteAlert = true
                         } label: {
@@ -106,6 +131,10 @@ struct FileDetailView: View {
         .navigationTitle("File Details")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($previewURL)
+        .sheet(isPresented: $showingQRCode) {
+            QRCodeSheet(url: file.absoluteDownloadURL?.absoluteString ?? "", fileName: file.name)
+                .presentationDetents([.medium])
+        }
         .alert("Delete File", isPresented: $showingDeleteAlert) {
             Button("Delete", role: .destructive) {
                 Task {
@@ -116,6 +145,20 @@ struct FileDetailView: View {
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("Are you sure you want to delete '\(file.name)'? This action cannot be undone.")
+        }
+    }
+    
+    private func copyToClipboard() {
+        if let url = file.absoluteDownloadURL {
+            UIPasteboard.general.string = url.absoluteString
+            withAnimation {
+                showingCopyToast = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                withAnimation {
+                    showingCopyToast = false
+                }
+            }
         }
     }
     
@@ -140,5 +183,67 @@ struct FileDetailView: View {
                 isDownloading = false
             }
         }
+    }
+}
+
+struct QRCodeSheet: View {
+    let url: String
+    let fileName: String
+    @Environment(\.dismiss) private var dismiss
+    
+    let context = CIContext()
+    let filter = CIFilter.qrCodeGenerator()
+    
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                LinearGradient(gradient: Gradient(colors: [Color.blue.opacity(0.1), Color.purple.opacity(0.1)]), startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+                
+                VStack(spacing: 24) {
+                    Text(fileName)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                    
+                    if let image = generateQRCode(from: url) {
+                        Image(uiImage: image)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 200, height: 200)
+                            .padding()
+                            .glassStyle()
+                    }
+                    
+                    Text("Scan this QR code to download the file directly on another device.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                    
+                    Spacer()
+                }
+                .padding(.top, 40)
+            }
+            .navigationTitle("QR Share")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+    
+    func generateQRCode(from string: String) -> UIImage? {
+        filter.message = Data(string.utf8)
+        
+        if let outputImage = filter.outputImage {
+            if let cgimg = context.createCGImage(outputImage, from: outputImage.extent) {
+                return UIImage(cgImage: cgimg)
+            }
+        }
+        
+        return nil
     }
 }

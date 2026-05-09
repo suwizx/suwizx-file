@@ -1,8 +1,14 @@
 import Foundation
 
 struct APIResponse: Codable {
+    let breadcrumbs: [Breadcrumb]
     let directories: [Folder]
     let files: [File]
+}
+
+struct Breadcrumb: Codable, Identifiable, Hashable {
+    let id: String
+    let name: String
 }
 
 struct Folder: Codable, Identifiable, Hashable {

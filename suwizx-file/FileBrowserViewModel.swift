@@ -4,24 +4,26 @@ import SwiftUI
 
 @Observable
 class FileBrowserViewModel {
+    var breadcrumbs: [Breadcrumb] = []
     var directories: [Folder] = []
     var files: [File] = []
     var isLoading = false
     var error: Error?
     
     var currentFolder: Folder?
-    var navigationPath: [Folder] = []
+    var currentPath: String = ""
     
     func loadContent() async {
-        print("DEBUG [ViewModel]: 🔄 Loading content (folderId: \(currentFolder?.id ?? "root"))")
+        print("DEBUG [ViewModel]: 🔄 Loading content (path: \(currentPath))")
         isLoading = true
         error = nil
         do {
-            let response = try await APIClient.shared.fetchFiles(folderId: currentFolder?.id)
-            print("DEBUG [ViewModel]: ✅ Content loaded: \(response.directories.count) dirs, \(response.files.count) files")
+            let response = try await APIClient.shared.fetchFiles(path: currentPath)
+            print("DEBUG [ViewModel]: ✅ Content loaded: \(response.directories.count) dirs, \(response.files.count) files, \(response.breadcrumbs.count) breadcrumbs")
             withAnimation {
                 self.directories = response.directories
                 self.files = response.files
+                self.breadcrumbs = response.breadcrumbs
             }
         } catch {
             print("DEBUG [ViewModel]: ❌ Load failed: \(error.localizedDescription)")
@@ -32,15 +34,40 @@ class FileBrowserViewModel {
     
     func navigateTo(folder: Folder) async {
         print("DEBUG [ViewModel]: 📂 Navigating to folder: \(folder.name)")
-        navigationPath.append(folder)
         currentFolder = folder
+        // If we are at root, path is folder name. Otherwise, join.
+        if currentPath.isEmpty {
+            currentPath = folder.name
+        } else {
+            currentPath = "\(currentPath)/\(folder.name)"
+        }
+        await loadContent()
+    }
+    
+    func navigateToBreadcrumb(_ breadcrumb: Breadcrumb) async {
+        print("DEBUG [ViewModel]: 📍 Navigating to breadcrumb: \(breadcrumb.name)")
+        // Find the index of this breadcrumb to rebuild the path
+        if let index = breadcrumbs.firstIndex(where: { $0.id == breadcrumb.id }) {
+            let relevantBreadcrumbs = breadcrumbs[0...index]
+            currentPath = relevantBreadcrumbs.map { $0.name }.joined(separator: "/")
+            await loadContent()
+        } else if breadcrumb.id == "root" {
+            currentPath = ""
+            await loadContent()
+        }
+    }
+    
+    func navigateToRoot() async {
+        currentPath = ""
+        currentFolder = nil
         await loadContent()
     }
     
     func navigateBack() async {
         print("DEBUG [ViewModel]: ⬅️ Navigating back")
-        _ = navigationPath.popLast()
-        currentFolder = navigationPath.last
+        var components = currentPath.components(separatedBy: "/")
+        _ = components.popLast()
+        currentPath = components.joined(separator: "/")
         await loadContent()
     }
     
